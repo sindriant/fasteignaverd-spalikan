@@ -1,0 +1,13 @@
+area,tegund,model,n,mdape,mape,within10,within20,median_err,cod,prd
+capital,Einbýli,assessment x index,1951,8.65,11.24,56.3,85.9,-5.06,11.1,1.029
+capital,Einbýli,valuation model,1951,7.26,9.68,63.9,90.2,0,9.9,1.026
+capital,Fjölbýli,assessment x index,23358,6.39,11.54,68.7,87.9,-3.54,11.4,1.019
+capital,Fjölbýli,valuation model,23358,4.43,6.15,83.3,97,0.66,6.1,1.01
+capital,Sérbýli,assessment x index,1854,7.26,10.16,65.3,89.7,-5.12,9.5,1.01
+capital,Sérbýli,valuation model,1854,5.3,7.14,77.3,96.2,0.14,7.1,1.013
+rest,Einbýli,assessment x index,3100,12.03,18.17,42.7,71.3,-6.37,20.1,1.064
+rest,Einbýli,valuation model,3100,9.99,16.78,50.1,76.2,0.76,19.2,1.075
+rest,Fjölbýli,assessment x index,6266,9.66,17.38,51.5,76.1,-6.88,17.2,1.029
+rest,Fjölbýli,valuation model,6266,5.82,9.06,70.1,91.1,0.36,9.2,1.018
+rest,Sérbýli,assessment x index,2357,8.23,14.75,56.1,80.5,-4.28,14.7,1.011
+rest,Sérbýli,valuation model,2357,5.73,8.74,72.6,91.7,1.5,8.5,1.012
