@@ -8,9 +8,9 @@ the address register (Staðfangaskrá), both from HMS.
 | Path | |
 |---|---|
 | `model.R` | The model: price index, features, out-of-time test, spatial hold-out and the final fit |
-| `data/kaupskra_clean.rds` | Cleaned purchase register, one row per contract line |
-| `data/Stadfangaskra.csv` | Address register, used for the coordinates of each address id (`HEINUM`) |
+| `value.R` | Values a property with the fitted model |
 | `output/` | Result tables, the price index and the fitted model (`model.ubj`, `model_meta.rds`) |
+| `data/` | Not in the repo. `model.R` downloads [kaupskra.csv](https://frs3o1zldvgn.objectstorage.eu-frankfurt-1.oci.customer-oci.com/n/frs3o1zldvgn/b/public_data_for_download/o/kaupskra.csv) and [Stadfangaskra.csv](https://gis.fasteignaskra.is/geoserver/wfs?service=WFS&version=1.0.0&request=GetFeature&typeName=public:Stadfangaskra&outputFormat=csv) from HMS into it when they are missing |
 
 ## Running
 
@@ -18,7 +18,28 @@ the address register (Staðfangaskrá), both from HMS.
 Rscript model.R "$(pwd)"
 ```
 
-Needs R with `data.table`, `mgcv` and `xgboost`. Takes a few minutes.
+Needs R with `data.table`, `mgcv` and `xgboost`. The first run downloads the two files (about 90 MB), delete them from
+`data/` to fetch the latest. Takes a few minutes.
+
+## Usage
+
+`value.R` values a property by its property number (fastanúmer) in a given month, from the files in `output/`. The
+details of the property come from its latest contract in kaupskrá and the assessment is the current one.
+
+```r
+source("value.R")
+value(c(2027250, 2055838))      # in the last month of the data
+#>    fastnum      address postnr   month value baseline
+#> 1: 2027250 Hagamelur 16    107 2026-12 91977    87154
+#> 2: 2055838     Dalsel 8    109 2026-12 68063    69228
+
+value(2027250, "2026-06")       # in a given month
+#>    fastnum      address postnr   month value baseline
+#> 1: 2027250 Hagamelur 16    107 2026-06 92420    87543
+```
+
+Prices are in thousand ISK. `value` is the model and `baseline` the current assessment moved to that month with the
+price index. Only properties that have been sold at least once can be valued, since the details come from kaupskrá.
 
 ## Method
 
@@ -39,9 +60,10 @@ Needs R with `data.table`, `mgcv` and `xgboost`. Takes a few minutes.
 |---|---|---|
 | Median abs. error, 2019-2026 | 7.97% | 5.24% |
 | Within 10% of price | 59.5% | 75.5% |
-| Median signed error | -4.95% | +0.41% |
-| New builds, 2022-2026 | 14.72% | 4.82% |
-| Postcodes never seen (2025) | 6.61% | 8.28% |
+| Median signed error | -4.94% | +0.46% |
+| New builds, 2022-2026 | 14.70% | 4.75% |
+| Postcodes never seen (2025) | 6.60% | 7.92% |
 
 Where an area has no sales history, the assessment x index baseline is the better value. The index is fitted on
-all years, so the out-of-time errors are somewhat optimistic for both columns.
+all years, so the out-of-time errors are somewhat optimistic for both columns. Results are from kaupskrá as of
+3 December 2026 and move a little as HMS adds and revises contracts.

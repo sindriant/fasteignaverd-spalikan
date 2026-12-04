@@ -1,5 +1,5 @@
 #'  Fasteignaverð spálíkan - valuation model for a single residential property
-#'  Inputs in data/: kaupskra_clean.rds (purchase register, HMS) and Stadfangaskra.csv (address register, HMS)
+#'  Inputs, fetched from HMS into data/ when missing: kaupskra.csv (purchase register) and Stadfangaskra.csv (address register)
 #'  1. price index by postcode group x type x month, built from the sales
 #'  2. valuation model (xgboost) on price per m2 relative to the index, with property features, location,
 #'     comparable sales and the official assessment in force at sale
@@ -12,14 +12,25 @@ set.seed(1)
 ROOT <- { a <- commandArgs(trailingOnly = TRUE); if (length(a)) a[1] else getwd() }
 p_data <- function(...) file.path(ROOT, "data", ...)
 p_out  <- function(...) file.path(ROOT, "output", ...)
-dir.create(p_out(), showWarnings = FALSE)
+dir.create(p_out(), showWarnings = FALSE); dir.create(p_data(), showWarnings = FALSE)
 MIN_CELL <- 10L     #no statistic is written for cells with fewer obs than this
 RES_TYPES <- c("Fjölbýli", "Sérbýli", "Einbýli")
 LAG <- 2L           #months between what the model can know and the sale
+URLS <- c(kaupskra.csv = "https://frs3o1zldvgn.objectstorage.eu-frankfurt-1.oci.customer-oci.com/n/frs3o1zldvgn/b/public_data_for_download/o/kaupskra.csv",
+          Stadfangaskra.csv = "https://gis.fasteignaskra.is/geoserver/wfs?service=WFS&version=1.0.0&request=GetFeature&typeName=public:Stadfangaskra&outputFormat=csv")
 
 say <- function(...) cat(sprintf(...), "\n", sep = "")
+ym <- function(d) year(d) * 12L + month(d) - 1L           #month counter
 ym_label <- function(k) sprintf("%d-%02d", k %/% 12L, k %% 12L + 1L)
 feb_ref <- function(vintage) (vintage - 1L) * 12L + 1L    #february the year before the vintage, its price reference
+
+#'  Region from the municipality number: 0 Reykjavik, 1xxx rest of the capital area, then by first digit
+region_of <- function(svfn) {
+  s <- as.integer(svfn)
+  fifelse(s == 0L, "Reykjavik", fifelse(s < 2000L, "Capital-other", fifelse(s < 3000L, "Sudurnes", fifelse(s < 4000L, "Vesturland",
+  fifelse(s < 5000L, "Vestfirdir", fifelse(s < 6000L, "Nordurland-vestra", fifelse(s < 7000L, "Nordurland-eystra",
+  fifelse(s < 8000L, "Austurland", "Sudurland"))))))))
+}
 
 #write an aggregate table, cells below MIN_CELL are blanked when a count column is given
 write_out <- function(x, name, n_col = NULL) {
@@ -34,7 +45,36 @@ write_out <- function(x, name, n_col = NULL) {
   invisible(x)
 }
 
-k <- readRDS(p_data("kaupskra_clean.rds"))
+##DATA
+#fetch the public files when they are not in data/, delete them to get the latest
+options(timeout = max(1800, getOption("timeout")))
+for (f in names(URLS)) if (!file.exists(p_data(f))) {
+  say("downloading %s", f)
+  download.file(URLS[[f]], p_data(paste0(f, ".part")), mode = "wb", quiet = TRUE)
+  file.rename(p_data(paste0(f, ".part")), p_data(f))
+}
+
+##PURCHASE REGISTER
+k <- fread(p_data("kaupskra.csv"), sep = ";", encoding = "Latin-1", colClasses = "character", strip.white = TRUE)
+setnames(k, tolower(names(k)))
+for (cl in names(k)) set(k, j = cl, value = enc2utf8(k[[cl]]))
+for (cl in c("kaupverd", "fasteignamat", "fasteignamat_gildandi", "einflm", "lod_flm", "fjherb", "byggar")) set(k, j = cl, value = suppressWarnings(as.numeric(k[[cl]])))
+for (cl in c("faerslunumer", "fastnum", "heinum", "svfn", "postnr", "fullbuid", "onothaefur_samningur")) set(k, j = cl, value = as.integer(k[[cl]]))
+k[, `:=`(date_sign = as.IDate(substr(utgdag, 1, 10)), date_reg = as.IDate(substr(thinglystdags, 1, 10)))]
+k[lod_flmein == "ha", lod_flm := lod_flm * 10000]     #lot size in m2
+k[byggar < 1700 | byggar > year(date_sign) + 3, byggar := NA]
+k[fjherb > 20, fjherb := NA]
+#documents covering several rows, the row price is then not a per property price
+k[, n_doc := .N, by = skjalanumer]
+k[, `:=`(region = region_of(svfn), t = ym(date_sign), age = pmax(0, year(date_sign) - byggar))]
+k[, capital := region %in% c("Reykjavik", "Capital-other")]
+k[, vintage := year(date_reg)]     #the assessment reported at sale is the one in force at registration
+#price sample: arms length, one property per document, finished, residential, positive values
+k[, ok_price := onothaefur_samningur == 0L & n_doc == 1L & fullbuid == 1L & tegund %in% RES_TYPES & kaupverd > 0 & fasteignamat > 0 &
+                einflm %between% c(15, 1000)]
+k[, lr_fix := log(kaupverd / fasteignamat_gildandi)]     #log price / current assessment
+k[!is.finite(lr_fix), lr_fix := NA]
+say("kaupskrá: %s rows to %s, price sample %s", format(nrow(k), big.mark = ","), max(k$date_sign), format(k[ok_price == TRUE, .N], big.mark = ","))
 
 ##COORDINATES
 #one point per address id, ids listed more than once get the median point
@@ -205,5 +245,11 @@ imp <- xgb.importance(model = mod$m)[1:15, .(feature = Feature, gain = round(Gai
 cat("\nmost important features (share of gain):\n"); print(imp)
 write_out(imp, "feature_importance.csv")
 invisible(xgb.save(mod$m, p_out("model.ubj")))
-saveRDS(list(feats = feats, LAG = LAG, mu = mod$mu), p_out("model_meta.rds"))
+#what value.R needs: index levels, each property from its latest contract, coordinates, the arms length sales
+#behind the comparables, the current vintage and the last month in the data
+props <- k[tegund %in% RES_TYPES][order(fastnum, date_sign)][!duplicated(fastnum, fromLast = TRUE),
+          .(fastnum, heimilisfang, postnr, heinum, svfn, region, tegund, einflm, fjherb, byggar, fepilog, lod_flm, fasteignamat_gildandi)]
+cmp <- u[train_ok == TRUE & is.finite(ya), .(fastnum, heinum, street, pc_tg, t, ya)]
+saveRDS(list(feats = feats, LAG = LAG, mu = mod$mu, vintage = max(u$vintage), t_last = max(k$t), E = E, Enat = Enat,
+             post_map = post_map, props = props, xy = xy[heinum %in% props$heinum], cmp = cmp), p_out("model_meta.rds"))
 say("\nwritten: output/")

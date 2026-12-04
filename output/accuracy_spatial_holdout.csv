@@ -1,3 +1,3 @@
 model,n,mdape,mape,within10,within20,median_err,cod,prd
-assessment x index,8213,6.61,10.07,68.4,89.9,-3.76,10.1,1.025
-valuation model,8213,8.28,11.14,57.9,86.8,-4.81,11.3,1.027
+assessment x index,8213,6.6,10.07,68.3,89.8,-3.76,10.1,1.025
+valuation model,8213,7.92,10.78,60.2,87.6,-4.52,11,1.027
